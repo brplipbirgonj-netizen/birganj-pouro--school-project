@@ -3421,6 +3421,22 @@ const MarksPostingStatusTab = ({
                 (s) => s.academicYear === selectedYear && String(s.className) === cls
             );
             const totalStudents = classStudents.length;
+
+            // Collect absent students from __ATTENDANCE__ records for this class
+            const absentStudentIds = new Set<string>();
+            allExamResults
+                .filter((r) => String(r.className) === cls && r.subject === '__ATTENDANCE__')
+                .forEach((attRec) => {
+                    const attMap = (attRec as any).attendanceMap as Record<string, 'present' | 'absent'> | undefined;
+                    if (attMap) {
+                        Object.entries(attMap).forEach(([sid, st]) => {
+                            if (st === 'absent') absentStudentIds.add(sid);
+                        });
+                    }
+                });
+            const absentCount = classStudents.filter((s) => absentStudentIds.has(s.id)).length;
+            const presentExpectedCount = Math.max(0, totalStudents - absentCount);
+
             const subjects = getSubjects(cls).filter((s) => s.isExamSubject !== false);
 
             const subjectRows = subjects.map((sub) => {
@@ -3430,35 +3446,44 @@ const MarksPostingStatusTab = ({
                 const enteredStudentIds = new Set<string>();
                 matchingRecs.forEach((rec) => {
                     (rec.results || []).forEach((r) => {
-                        if (r.written !== undefined || r.mcq !== undefined || r.practical !== undefined) {
+                        if (
+                            !absentStudentIds.has(r.studentId) &&
+                            (r.written !== undefined || r.mcq !== undefined || r.practical !== undefined)
+                        ) {
                             enteredStudentIds.add(r.studentId);
                         }
                     });
                 });
                 const postedCount = enteredStudentIds.size;
+                const remainingCount = Math.max(0, presentExpectedCount - postedCount);
                 const hasConfig = matchingRecs.length > 0;
                 const fullMarks = matchingRecs[0]?.fullMarks ?? 0;
 
                 let status: 'completed' | 'partial' | 'pending' | 'unconfigured' = 'unconfigured';
                 if (!hasConfig) status = 'unconfigured';
+                else if (presentExpectedCount > 0 && postedCount >= presentExpectedCount) status = 'completed';
                 else if (postedCount === 0) status = 'pending';
-                else if (totalStudents > 0 && postedCount < totalStudents) status = 'partial';
-                else status = 'completed';
+                else status = 'partial';
 
                 return {
                     subject: sub.name,
                     fullMarks,
                     postedCount,
+                    presentExpectedCount,
+                    absentCount,
+                    remainingCount,
                     totalStudents,
                     hasConfig,
                     status,
                 };
             });
 
-            const postedSubjectsCount = subjectRows.filter((r) => r.postedCount > 0).length;
+            const postedSubjectsCount = subjectRows.filter((r) => r.status === 'completed').length;
             return {
                 className: cls,
                 totalStudents,
+                absentCount,
+                presentExpectedCount,
                 subjects: subjectRows,
                 postedSubjectsCount,
                 totalSubjectsCount: subjectRows.length,
@@ -3557,8 +3582,13 @@ const MarksPostingStatusTab = ({
                                             <CardTitle className="text-lg font-black text-primary">
                                                 {classNamesMap[clsData.className] || clsData.className} শ্রেণি
                                             </CardTitle>
-                                            <CardDescription className="text-xs font-bold">
-                                                মোট শিক্ষার্থী: {toBengaliNumber(clsData.totalStudents)} জন | নম্বর দেওয়া হয়েছে: {toBengaliNumber(clsData.postedSubjectsCount)} / {toBengaliNumber(clsData.totalSubjectsCount)} টি বিষয়
+                                            <CardDescription className="text-xs font-bold flex flex-wrap items-center gap-2 mt-1">
+                                                <span>মোট: {toBengaliNumber(clsData.totalStudents)} জন</span>
+                                                <span>• উপস্থিত: {toBengaliNumber(clsData.presentExpectedCount)} জন</span>
+                                                {clsData.absentCount > 0 && (
+                                                    <span className="text-rose-600">• অনুপস্থিত: {toBengaliNumber(clsData.absentCount)} জন</span>
+                                                )}
+                                                <span>• সম্পন্ন: {toBengaliNumber(clsData.postedSubjectsCount)} / {toBengaliNumber(clsData.totalSubjectsCount)} টি বিষয়</span>
                                             </CardDescription>
                                         </div>
                                         <Badge className={cn(
@@ -3594,14 +3624,23 @@ const MarksPostingStatusTab = ({
                                                                 {sub.hasConfig ? toBengaliNumber(sub.fullMarks) : <span className="text-xs text-slate-400">সেট নেই</span>}
                                                             </TableCell>
                                                             <TableCell className="text-center font-black text-blue-900">
-                                                                {toBengaliNumber(sub.postedCount)} / {toBengaliNumber(sub.totalStudents)} জন
+                                                                <div className="flex flex-col items-center gap-0.5">
+                                                                    <span>{toBengaliNumber(sub.postedCount)} / {toBengaliNumber(sub.presentExpectedCount)} জন</span>
+                                                                    {sub.absentCount > 0 && (
+                                                                        <span className="text-[10px] font-bold text-rose-600">
+                                                                            অনুপস্থিত: {toBengaliNumber(sub.absentCount)} জন
+                                                                        </span>
+                                                                    )}
+                                                                </div>
                                                             </TableCell>
                                                             <TableCell className="text-center">
                                                                 {sub.status === 'completed' && (
                                                                     <Badge className="bg-emerald-600 text-white font-black">পোস্টিং সম্পন্ন</Badge>
                                                                 )}
                                                                 {sub.status === 'partial' && (
-                                                                    <Badge className="bg-amber-500 text-white font-black">আংশিক দেওয়া</Badge>
+                                                                    <Badge className="bg-amber-500 text-white font-black">
+                                                                        আংশিক (বাকি: {toBengaliNumber(sub.remainingCount)} জন)
+                                                                    </Badge>
                                                                 )}
                                                                 {sub.status === 'pending' && (
                                                                     <Badge className="bg-rose-600 text-white font-black">পোস্টিং হয়নি</Badge>
