@@ -20,7 +20,7 @@ import {
     Trash2, FileUp, Download, FilePen, BookOpen, AlertCircle, Trophy, Printer, Loader2, 
     FileSpreadsheet, CheckCircle2, Save, Star, ChevronRight, LayoutGrid, FileText, 
     Search, Sparkles, Settings, ListTodo, List, XCircle, UserCheck, RefreshCcw, RotateCcw, Plus, AlertTriangle, Info, History,
-    BarChart3
+    BarChart3, ClipboardCheck
 } from 'lucide-react';
 import { ResultStatisticsTab } from './ResultStatisticsTab';
 import { QuickMarksDialog } from '@/components/QuickMarksDialog';
@@ -80,7 +80,13 @@ type Marks = {
     practical?: number;
 }
 
-const MarkManagementTab = ({ allStudents }: { allStudents: Student[] }) => {
+const MarkManagementTab = ({
+    allStudents,
+    initialSelection,
+}: {
+    allStudents: Student[];
+    initialSelection?: { examName: string; className: string; subject: string; group?: string } | null;
+}) => {
     const { toast } = useToast();
     const { selectedYear } = useAcademicYear();
     const db = useFirestore();
@@ -108,6 +114,7 @@ const MarkManagementTab = ({ allStudents }: { allStudents: Student[] }) => {
     const [examAttendance, setExamAttendance] = useState<Record<string, 'present' | 'absent'>>({});
 
     const [storedLimits, setStoredLimits] = useState<{ written: number, mcq: number, practical: number }>({ written: 70, mcq: 30, practical: 0 });
+    const [classPostingMap, setClassPostingMap] = useState<Map<string, { postedCount: number; hasConfig: boolean }>>(new Map());
 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const canUploadMarks = hasPermission('upload:marks');
@@ -116,6 +123,55 @@ const MarkManagementTab = ({ allStudents }: { allStudents: Student[] }) => {
         if (!db || !user) return;
         getExams(db, selectedYear).then(setExams);
     }, [db, selectedYear, user]);
+
+    useEffect(() => {
+        if (initialSelection) {
+            setExamName(initialSelection.examName);
+            setClassName(initialSelection.className);
+            setGroup(initialSelection.group || 'all');
+            setSubject(initialSelection.subject);
+        }
+    }, [initialSelection]);
+
+    const refreshClassPostingStatus = useCallback(async () => {
+        if (!db || !user || !examName || !className) {
+            setClassPostingMap(new Map());
+            return;
+        }
+        try {
+            const q = query(
+                collection(db, 'results'),
+                where('academicYear', '==', selectedYear),
+                where('examName', '==', examName),
+                where('className', '==', className)
+            );
+            const snap = await getDocs(q);
+            const map = new Map<string, { postedCount: number; hasConfig: boolean }>();
+            snap.docs.forEach(d => {
+                const data = d.data() as ClassResult;
+                const normSub = normalize(data.subject);
+                const enteredIds = new Set<string>();
+                (data.results || []).forEach(r => {
+                    if (r.written !== undefined || r.mcq !== undefined || r.practical !== undefined) {
+                        enteredIds.add(r.studentId);
+                    }
+                });
+                const prev = map.get(normSub);
+                if (prev) {
+                    map.set(normSub, { postedCount: Math.max(prev.postedCount, enteredIds.size), hasConfig: true });
+                } else {
+                    map.set(normSub, { postedCount: enteredIds.size, hasConfig: true });
+                }
+            });
+            setClassPostingMap(map);
+        } catch (e) {
+            console.warn('Could not load posting summary:', e);
+        }
+    }, [db, user, selectedYear, examName, className]);
+
+    useEffect(() => {
+        refreshClassPostingStatus();
+    }, [refreshClassPostingStatus]);
 
     const showGroupSelector = useMemo(() => parseInt(className) >= 9, [className]);
 
@@ -286,6 +342,7 @@ const MarkManagementTab = ({ allStudents }: { allStudents: Student[] }) => {
             results: resultsData 
         });
         
+        refreshClassPostingStatus();
         toast({ title: 'ফলাফল সেভ হয়েছে' });
     };
 
@@ -362,11 +419,63 @@ const MarkManagementTab = ({ allStudents }: { allStudents: Student[] }) => {
                     <Label htmlFor="subject" className="text-xs font-bold">বিষয়</Label>
                     <Select value={subject} onValueChange={setSubject} disabled={!className || (showGroupSelector && !group)}>
                         <SelectTrigger id="subject" className="bg-white h-9 text-xs font-bold border-2"><SelectValue placeholder="বিষয় নির্বাচন" /></SelectTrigger>
-                        <SelectContent>{availableSubjects.map(s => <SelectItem key={s.name} value={s.name}>{s.name}</SelectItem>)}</SelectContent>
+                        <SelectContent>
+                            {availableSubjects.map(s => {
+                                const status = classPostingMap.get(normalize(s.name));
+                                const isPosted = (status?.postedCount ?? 0) > 0;
+                                return (
+                                    <SelectItem key={s.name} value={s.name}>
+                                        {s.name} {examName && className ? (isPosted ? `✓ (${toBengaliNumber(status!.postedCount)})` : '') : ''}
+                                    </SelectItem>
+                                );
+                            })}
+                        </SelectContent>
                     </Select>
                 </div>
                 <Button onClick={handleLoadStudents} disabled={isLoadingStudents || !subject || !examName} className="h-9 text-xs font-black col-span-2 sm:col-span-1 shadow-sm">{isLoadingStudents ? 'লোড হচ্ছে...' : 'লোড করুন'}</Button>
             </div>
+
+            {examName && className && availableSubjects.length > 0 && (
+                <div className="p-3 rounded-xl border bg-slate-50/80 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-black text-slate-700 flex items-center gap-1.5">
+                            <ClipboardCheck className="h-4 w-4 text-primary" />
+                            {classNamesMap[className]} শ্রেণির বিষয়ভিত্তিক নম্বর পোস্টিং অবস্থা ({examName}):
+                        </span>
+                        <span className="text-[11px] font-bold text-muted-foreground">
+                            সবুজ = নম্বর দেওয়া হয়েছে, লাল/ধূসর = বাকি আছে
+                        </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                        {availableSubjects.map(s => {
+                            const status = classPostingMap.get(normalize(s.name));
+                            const isPosted = (status?.postedCount ?? 0) > 0;
+                            const hasConfig = status?.hasConfig ?? false;
+                            const isSelected = subject === s.name;
+                            return (
+                                <button
+                                    key={s.name}
+                                    type="button"
+                                    onClick={() => setSubject(s.name)}
+                                    className={cn(
+                                        "px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all flex items-center gap-1",
+                                        isSelected && "ring-2 ring-primary ring-offset-1",
+                                        isPosted
+                                            ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100"
+                                            : hasConfig
+                                                ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                                                : "bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200"
+                                    )}
+                                >
+                                    {isPosted ? <CheckCircle2 className="h-3 w-3 text-emerald-600" /> : <XCircle className="h-3 w-3 opacity-60" />}
+                                    <span>{s.name}</span>
+                                    {isPosted && <span className="text-[10px] font-black">({toBengaliNumber(status!.postedCount)})</span>}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
             
             {studentsForClass.length > 0 && (
                 <Card className="overflow-hidden border-2 shadow-lg">
@@ -456,42 +565,57 @@ const MarkManagementTab = ({ allStudents }: { allStudents: Student[] }) => {
                                                 </TableCell>
                                                 {storedLimits.written > 0 && (
                                                     <TableCell className="border-r">
-                                                        <Input 
-                                                            type="number" 
-                                                            value={sMarks?.written ?? ''} 
-                                                            placeholder={isStudentAbsent ? "অনুপস্থিত" : undefined}
-                                                            onChange={(e) => handleMarkChange(student.id, 'written', e.target.value)} 
-                                                            onKeyDown={handleKeyDown} 
-                                                            className={cn(numberInputClass, (writtenOver || (sMarks?.written !== undefined && (partFails.writtenFail || isAnyFail))) && "bg-red-100 border-red-500 text-red-700 font-bold", isStudentAbsent && "border-amber-400 bg-amber-50/60")}
-                                                        />
+                                                        {isStudentAbsent ? (
+                                                            <div className="h-9 flex items-center justify-center rounded-md bg-rose-50/70 border border-dashed border-rose-200 text-rose-500 text-[11px] font-black select-none">
+                                                                অনুপস্থিত
+                                                            </div>
+                                                        ) : (
+                                                            <Input 
+                                                                type="number" 
+                                                                value={sMarks?.written ?? ''} 
+                                                                onChange={(e) => handleMarkChange(student.id, 'written', e.target.value)} 
+                                                                onKeyDown={handleKeyDown} 
+                                                                className={cn(numberInputClass, (writtenOver || (sMarks?.written !== undefined && (partFails.writtenFail || isAnyFail))) && "bg-red-100 border-red-500 text-red-700 font-bold")}
+                                                            />
+                                                        )}
                                                     </TableCell>
                                                 )}
                                                 {storedLimits.mcq > 0 && (
                                                     <TableCell className="border-r">
-                                                        <Input 
-                                                            type="number" 
-                                                            value={sMarks?.mcq ?? ''} 
-                                                            placeholder={isStudentAbsent ? "অনুপস্থিত" : undefined}
-                                                            onChange={(e) => handleMarkChange(student.id, 'mcq', e.target.value)} 
-                                                            onKeyDown={handleKeyDown} 
-                                                            className={cn(numberInputClass, (mcqOver || (sMarks?.mcq !== undefined && partFails.mcqFail)) && "bg-red-100 border-red-500 text-red-700 font-bold", isStudentAbsent && "border-amber-400 bg-amber-50/60")}
-                                                        />
+                                                        {isStudentAbsent ? (
+                                                            <div className="h-9 flex items-center justify-center rounded-md bg-rose-50/70 border border-dashed border-rose-200 text-rose-500 text-[11px] font-black select-none">
+                                                                অনুপস্থিত
+                                                            </div>
+                                                        ) : (
+                                                            <Input 
+                                                                type="number" 
+                                                                value={sMarks?.mcq ?? ''} 
+                                                                onChange={(e) => handleMarkChange(student.id, 'mcq', e.target.value)} 
+                                                                onKeyDown={handleKeyDown} 
+                                                                className={cn(numberInputClass, (mcqOver || (sMarks?.mcq !== undefined && partFails.mcqFail)) && "bg-red-100 border-red-500 text-red-700 font-bold")}
+                                                            />
+                                                        )}
                                                     </TableCell>
                                                 )}
                                                 {storedLimits.practical > 0 && (
                                                     <TableCell className="border-r">
-                                                        <Input 
-                                                            type="number" 
-                                                            value={sMarks?.practical ?? ''} 
-                                                            placeholder={isStudentAbsent ? "অনুপস্থিত" : undefined}
-                                                            onChange={(e) => handleMarkChange(student.id, 'practical', e.target.value)} 
-                                                            onKeyDown={handleKeyDown} 
-                                                            className={cn(numberInputClass, (practicalOver || (sMarks?.practical !== undefined && partFails.practicalFail)) && "bg-red-100 border-red-500 text-red-700 font-bold", isStudentAbsent && "border-amber-400 bg-amber-50/60")}
-                                                        />
+                                                        {isStudentAbsent ? (
+                                                            <div className="h-9 flex items-center justify-center rounded-md bg-rose-50/70 border border-dashed border-rose-200 text-rose-500 text-[11px] font-black select-none">
+                                                                অনুপস্থিত
+                                                            </div>
+                                                        ) : (
+                                                            <Input 
+                                                                type="number" 
+                                                                value={sMarks?.practical ?? ''} 
+                                                                onChange={(e) => handleMarkChange(student.id, 'practical', e.target.value)} 
+                                                                onKeyDown={handleKeyDown} 
+                                                                className={cn(numberInputClass, (practicalOver || (sMarks?.practical !== undefined && partFails.practicalFail)) && "bg-red-100 border-red-500 text-red-700 font-bold")}
+                                                            />
+                                                        )}
                                                     </TableCell>
                                                 )}
-                                                <TableCell className={cn("text-center font-black border-r", isAnyMarkEntered && isAnyFail ? "text-red-600 bg-red-50/60" : "text-blue-900 bg-slate-50/50")}>
-                                                    {toBengaliNumber(total)}
+                                                <TableCell className={cn("text-center font-black border-r", isStudentAbsent ? "text-rose-500 bg-rose-50/30" : (isAnyMarkEntered && isAnyFail ? "text-red-600 bg-red-50/60" : "text-blue-900 bg-slate-50/50"))}>
+                                                    {isStudentAbsent ? '-' : toBengaliNumber(total)}
                                                 </TableCell>
                                                 <TableCell className="text-center">
                                                     <Badge className={cn("font-black px-3", 
@@ -3239,6 +3363,281 @@ const BulkUploadTab = () => {
     );
 };
 
+const MarksPostingStatusTab = ({
+    allStudents,
+    onSelectForEntry,
+}: {
+    allStudents: Student[];
+    onSelectForEntry: (sel: { examName: string; className: string; subject: string; group?: string }) => void;
+}) => {
+    const { selectedYear } = useAcademicYear();
+    const db = useFirestore();
+    const { user } = useAuth();
+
+    const [exams, setExams] = useState<Exam[]>([]);
+    const [examName, setExamName] = useState('');
+    const [selectedClassFilter, setSelectedClassFilter] = useState('all');
+    const [allExamResults, setAllExamResults] = useState<ClassResult[]>([]);
+    const [isLoadingStatus, setIsLoadingStatus] = useState(false);
+
+    useEffect(() => {
+        if (!db || !user) return;
+        getExams(db, selectedYear).then((data) => {
+            setExams(data);
+            if (data.length > 0 && !examName) {
+                const annual = data.find((e) => e.name.includes('বার্ষিক'));
+                setExamName(annual ? annual.name : data[0].name);
+            }
+        });
+    }, [db, selectedYear, user, examName]);
+
+    const fetchPostingData = useCallback(async () => {
+        if (!db || !user || !examName) return;
+        setIsLoadingStatus(true);
+        try {
+            const results = await getAllResults(db, selectedYear, examName);
+            setAllExamResults(results);
+        } catch (e) {
+            console.error('Error fetching posting status:', e);
+        }
+        setIsLoadingStatus(false);
+    }, [db, user, selectedYear, examName]);
+
+    useEffect(() => {
+        fetchPostingData();
+    }, [fetchPostingData]);
+
+    const classesToShow = useMemo(() => {
+        return selectedClassFilter === 'all' ? ['6', '7', '8', '9', '10'] : [selectedClassFilter];
+    }, [selectedClassFilter]);
+
+    const classSummaries = useMemo(() => {
+        return classesToShow.map((cls) => {
+            const classStudents = allStudents.filter(
+                (s) => s.academicYear === selectedYear && String(s.className) === cls
+            );
+            const totalStudents = classStudents.length;
+            const subjects = getSubjects(cls).filter((s) => s.isExamSubject !== false);
+
+            const subjectRows = subjects.map((sub) => {
+                const matchingRecs = allExamResults.filter(
+                    (r) => String(r.className) === cls && normalize(r.subject) === normalize(sub.name)
+                );
+                const enteredStudentIds = new Set<string>();
+                matchingRecs.forEach((rec) => {
+                    (rec.results || []).forEach((r) => {
+                        if (r.written !== undefined || r.mcq !== undefined || r.practical !== undefined) {
+                            enteredStudentIds.add(r.studentId);
+                        }
+                    });
+                });
+                const postedCount = enteredStudentIds.size;
+                const hasConfig = matchingRecs.length > 0;
+                const fullMarks = matchingRecs[0]?.fullMarks ?? 0;
+
+                let status: 'completed' | 'partial' | 'pending' | 'unconfigured' = 'unconfigured';
+                if (!hasConfig) status = 'unconfigured';
+                else if (postedCount === 0) status = 'pending';
+                else if (totalStudents > 0 && postedCount < totalStudents) status = 'partial';
+                else status = 'completed';
+
+                return {
+                    subject: sub.name,
+                    fullMarks,
+                    postedCount,
+                    totalStudents,
+                    hasConfig,
+                    status,
+                };
+            });
+
+            const postedSubjectsCount = subjectRows.filter((r) => r.postedCount > 0).length;
+            return {
+                className: cls,
+                totalStudents,
+                subjects: subjectRows,
+                postedSubjectsCount,
+                totalSubjectsCount: subjectRows.length,
+            };
+        });
+    }, [classesToShow, allStudents, selectedYear, allExamResults]);
+
+    const overallStats = useMemo(() => {
+        let total = 0;
+        let completed = 0;
+        let partial = 0;
+        let pending = 0;
+        classSummaries.forEach((c) => {
+            c.subjects.forEach((s) => {
+                total++;
+                if (s.status === 'completed') completed++;
+                else if (s.status === 'partial') partial++;
+                else pending++;
+            });
+        });
+        return { total, completed, partial, pending };
+    }, [classSummaries]);
+
+    return (
+        <div className="space-y-6 animate-in fade-in duration-500">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 border rounded-xl bg-white/80 shadow-sm items-end">
+                <div className="space-y-1.5">
+                    <Label className="text-xs font-bold">পরীক্ষা নির্বাচন করুন</Label>
+                    <Select value={examName} onValueChange={setExamName}>
+                        <SelectTrigger className="bg-white h-10 text-xs font-bold border-2">
+                            <SelectValue placeholder="পরীক্ষা নির্বাচন" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {exams.filter((e) => Boolean(e?.name)).map((e, idx) => (
+                                <SelectItem key={`status-exam-${e.id || idx}-${e.name}`} value={e.name}>
+                                    {e.name}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
+                <div className="space-y-1.5">
+                    <Label className="text-xs font-bold">শ্রেণি ফিল্টার</Label>
+                    <Select value={selectedClassFilter} onValueChange={setSelectedClassFilter}>
+                        <SelectTrigger className="bg-white h-10 text-xs font-bold border-2">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="all">সকল শ্রেণি (৬ষ্ঠ - ১০ম)</SelectItem>
+                            <SelectItem value="6">৬ষ্ঠ শ্রেণি</SelectItem>
+                            <SelectItem value="7">৭ম শ্রেণি</SelectItem>
+                            <SelectItem value="8">৮ম শ্রেণি</SelectItem>
+                            <SelectItem value="9">৯ম শ্রেণি</SelectItem>
+                            <SelectItem value="10">১০ম শ্রেণি</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+                <Button onClick={fetchPostingData} disabled={isLoadingStatus || !examName} className="h-10 font-black text-xs shadow-sm">
+                    <RefreshCcw className={cn("mr-2 h-4 w-4", isLoadingStatus && "animate-spin")} />
+                    {isLoadingStatus ? 'লোড হচ্ছে...' : 'তথ্য রিফ্রেশ করুন'}
+                </Button>
+            </div>
+
+            {examName && (
+                <>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <Card className="p-3.5 border-2 border-slate-200 bg-slate-50/70">
+                            <p className="text-[11px] font-bold text-slate-600">মোট বিষয়</p>
+                            <p className="text-2xl font-black text-slate-900">{toBengaliNumber(overallStats.total)} টি</p>
+                        </Card>
+                        <Card className="p-3.5 border-2 border-emerald-200 bg-emerald-50/70">
+                            <p className="text-[11px] font-bold text-emerald-700">পোস্টিং সম্পন্ন</p>
+                            <p className="text-2xl font-black text-emerald-800">{toBengaliNumber(overallStats.completed)} টি</p>
+                        </Card>
+                        <Card className="p-3.5 border-2 border-amber-200 bg-amber-50/70">
+                            <p className="text-[11px] font-bold text-amber-700">আংশিক পোস্টিং</p>
+                            <p className="text-2xl font-black text-amber-800">{toBengaliNumber(overallStats.partial)} টি</p>
+                        </Card>
+                        <Card className="p-3.5 border-2 border-rose-200 bg-rose-50/70">
+                            <p className="text-[11px] font-bold text-rose-700">বাকি আছে</p>
+                            <p className="text-2xl font-black text-rose-800">{toBengaliNumber(overallStats.pending)} টি</p>
+                        </Card>
+                    </div>
+
+                    {isLoadingStatus ? (
+                        <div className="space-y-4">
+                            <Skeleton className="h-40 w-full rounded-xl" />
+                            <Skeleton className="h-40 w-full rounded-xl" />
+                        </div>
+                    ) : (
+                        <div className="space-y-6">
+                            {classSummaries.map((clsData) => (
+                                <Card key={clsData.className} className="border-2 border-slate-200 overflow-hidden shadow-md rounded-2xl">
+                                    <CardHeader className="bg-slate-50 border-b p-4 flex flex-row items-center justify-between space-y-0">
+                                        <div>
+                                            <CardTitle className="text-lg font-black text-primary">
+                                                {classNamesMap[clsData.className] || clsData.className} শ্রেণি
+                                            </CardTitle>
+                                            <CardDescription className="text-xs font-bold">
+                                                মোট শিক্ষার্থী: {toBengaliNumber(clsData.totalStudents)} জন | নম্বর দেওয়া হয়েছে: {toBengaliNumber(clsData.postedSubjectsCount)} / {toBengaliNumber(clsData.totalSubjectsCount)} টি বিষয়
+                                            </CardDescription>
+                                        </div>
+                                        <Badge className={cn(
+                                            "font-black text-xs px-3 py-1",
+                                            clsData.postedSubjectsCount === clsData.totalSubjectsCount && clsData.totalSubjectsCount > 0
+                                                ? "bg-emerald-600 text-white"
+                                                : clsData.postedSubjectsCount > 0
+                                                    ? "bg-amber-500 text-white"
+                                                    : "bg-rose-600 text-white"
+                                        )}>
+                                            {toBengaliNumber(clsData.postedSubjectsCount)}/{toBengaliNumber(clsData.totalSubjectsCount)} সম্পন্ন
+                                        </Badge>
+                                    </CardHeader>
+                                    <CardContent className="p-0">
+                                        <div className="overflow-x-auto">
+                                            <Table>
+                                                <TableHeader className="bg-muted/30">
+                                                    <TableRow>
+                                                        <TableHead className="w-16 text-center font-black">ক্রমিক</TableHead>
+                                                        <TableHead className="font-black">বিষয়ের নাম</TableHead>
+                                                        <TableHead className="text-center font-black">পূর্ণমান</TableHead>
+                                                        <TableHead className="text-center font-black">নম্বর এন্ট্রি</TableHead>
+                                                        <TableHead className="text-center font-black">অবস্থা</TableHead>
+                                                        <TableHead className="text-right pr-6 font-black">কার্যক্রম</TableHead>
+                                                    </TableRow>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {clsData.subjects.map((sub, idx) => (
+                                                        <TableRow key={sub.subject} className="hover:bg-slate-50/60">
+                                                            <TableCell className="text-center font-bold text-muted-foreground">{toBengaliNumber(idx + 1)}</TableCell>
+                                                            <TableCell className="font-black text-slate-800">{sub.subject}</TableCell>
+                                                            <TableCell className="text-center font-bold">
+                                                                {sub.hasConfig ? toBengaliNumber(sub.fullMarks) : <span className="text-xs text-slate-400">সেট নেই</span>}
+                                                            </TableCell>
+                                                            <TableCell className="text-center font-black text-blue-900">
+                                                                {toBengaliNumber(sub.postedCount)} / {toBengaliNumber(sub.totalStudents)} জন
+                                                            </TableCell>
+                                                            <TableCell className="text-center">
+                                                                {sub.status === 'completed' && (
+                                                                    <Badge className="bg-emerald-600 text-white font-black">পোস্টিং সম্পন্ন</Badge>
+                                                                )}
+                                                                {sub.status === 'partial' && (
+                                                                    <Badge className="bg-amber-500 text-white font-black">আংশিক দেওয়া</Badge>
+                                                                )}
+                                                                {sub.status === 'pending' && (
+                                                                    <Badge className="bg-rose-600 text-white font-black">পোস্টিং হয়নি</Badge>
+                                                                )}
+                                                                {sub.status === 'unconfigured' && (
+                                                                    <Badge variant="outline" className="text-slate-500 border-slate-300 font-bold">পূর্ণমান সেট নেই</Badge>
+                                                                )}
+                                                            </TableCell>
+                                                            <TableCell className="text-right pr-6">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant={sub.postedCount > 0 ? "outline" : "default"}
+                                                                    className="h-8 text-xs font-black"
+                                                                    onClick={() => onSelectForEntry({
+                                                                        examName,
+                                                                        className: clsData.className,
+                                                                        subject: sub.subject,
+                                                                        group: 'all',
+                                                                    })}
+                                                                >
+                                                                    <FilePen className="h-3.5 w-3.5 mr-1.5" />
+                                                                    {sub.postedCount > 0 ? 'দেখুন / আপডেট' : 'নম্বর দিন'}
+                                                                </Button>
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    ))}
+                                                </TableBody>
+                                            </Table>
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                            ))}
+                        </div>
+                    )}
+                </>
+            )}
+        </div>
+    );
+};
+
 export default function ResultsPage() {
     const [isClient, setIsClient] = useState(false); 
     const [allStudents, setAllStudents] = useState<Student[]>([]); 
@@ -3252,6 +3651,7 @@ export default function ResultsPage() {
     const canManageFullMarks = hasPermission('manage:full-marks') || hasPermission('manage:results');
 
     const [activeSection, setActiveSection] = useState('management');
+    const [quickMarkSelection, setQuickMarkSelection] = useState<{ examName: string; className: string; subject: string; group?: string } | null>(null);
     const [printingReport, setPrintingReport] = useState<any>(null);
     const [fullSheetPrintData, setFullSheetPrintData] = useState<any>(null);
     const [specialPrintData, setSpecialPrintData] = useState<any>(null);
@@ -3306,6 +3706,7 @@ export default function ResultsPage() {
         const items = [];
         if (canViewRes) {
             items.push({ id: 'management', label: 'নম্বর ইনপুট', icon: FilePen, color: 'text-indigo-600 bg-indigo-50' });
+            items.push({ id: 'posting-status', label: 'নম্বর পোস্টিং অবস্থা', icon: ClipboardCheck, color: 'text-teal-600 bg-teal-50' });
             items.push({ id: 'attendance', label: 'উপস্থিত শিক্ষার্থীর তালিকা', icon: UserCheck, color: 'text-emerald-600 bg-emerald-50' });
             items.push({ id: 'subject-report', label: 'বিষয় ভিত্তিক রিপোর্ট', icon: FileText, color: 'text-emerald-600 bg-emerald-50' });
             items.push({ id: 'sheet', label: 'ফলাফল শিট', icon: FileSpreadsheet, color: 'text-blue-600 bg-blue-50' });
@@ -3359,7 +3760,16 @@ export default function ResultsPage() {
                             <div className="mb-6 border-b pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 no-print"><div><h2 className="text-2xl font-black text-slate-800">{sidebarItems.find(i => i.id === activeSection)?.label}</h2><p className="text-[10px] font-bold text-muted-foreground mt-1 uppercase tracking-widest">{schoolInfo.name}</p></div></div>
                             {isLoading ? (<div className="space-y-4"><Skeleton className="h-12 w-full" /><Skeleton className="h-64 w-full" /></div>) : (
                                 <div className="animate-in fade-in duration-500">
-                                    {activeSection === 'management' && <MarkManagementTab allStudents={allStudents} />}
+                                    {activeSection === 'management' && <MarkManagementTab allStudents={allStudents} initialSelection={quickMarkSelection} />}
+                                    {activeSection === 'posting-status' && (
+                                        <MarksPostingStatusTab
+                                            allStudents={allStudents}
+                                            onSelectForEntry={(sel) => {
+                                                setQuickMarkSelection(sel);
+                                                setActiveSection('management');
+                                            }}
+                                        />
+                                    )}
                                     {activeSection === 'attendance' && <ExamAttendanceTab allStudents={allStudents} />}
                                     {activeSection === 'subject-report' && <SubjectReportTab allStudents={allStudents} onPrintRequested={handleSubjectPrint} />}
                                     {activeSection === 'sheet' && <ResultSheetTab allStudents={allStudents} onPrint={handleFullSheetPrint} />}
