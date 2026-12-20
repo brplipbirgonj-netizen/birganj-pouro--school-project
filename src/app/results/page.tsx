@@ -177,12 +177,14 @@ const MarkManagementTab = ({ allStudents }: { allStudents: Student[] }) => {
             const initialMarks = new Map<string, Marks>();
             const firstRes = matchingResults[0];
             const isIct = normalize(subject).includes('তথ্য ও যোগাযোগ') || normalize(subject).includes('আইসিটি') || normalize(subject) === 'ict';
-            const effPracticalLimit = (firstRes.practicalLimit !== undefined && firstRes.practicalLimit > 0) ? firstRes.practicalLimit : (isIct ? 25 : 0);
-            const effMcqLimit = (firstRes.mcqLimit !== undefined && firstRes.mcqLimit > 0) ? firstRes.mcqLimit : (isIct ? 25 : (firstRes.mcqLimit ?? 0));
-            const effFullMarks = firstRes.fullMarks > 0 ? firstRes.fullMarks : (isIct ? 50 : firstRes.fullMarks);
+            const hasConfiguredLimits = firstRes.writtenLimit !== undefined || firstRes.mcqLimit !== undefined || firstRes.practicalLimit !== undefined;
+            const effWrittenLimit = hasConfiguredLimits ? (firstRes.writtenLimit ?? 0) : 0;
+            const effMcqLimit = hasConfiguredLimits ? (firstRes.mcqLimit ?? 0) : (isIct ? 25 : 0);
+            const effPracticalLimit = hasConfiguredLimits ? (firstRes.practicalLimit ?? 0) : (isIct ? 25 : 0);
+            const effFullMarks = firstRes.fullMarks > 0 ? firstRes.fullMarks : (effWrittenLimit + effMcqLimit + effPracticalLimit || (isIct ? 50 : firstRes.fullMarks));
             setFullMarks(effFullMarks);
             setStoredLimits({
-                written: firstRes.writtenLimit ?? 0,
+                written: effWrittenLimit,
                 mcq: effMcqLimit,
                 practical: effPracticalLimit
             });
@@ -268,9 +270,8 @@ const MarkManagementTab = ({ allStudents }: { allStudents: Student[] }) => {
         const resultsData: StudentResult[] = Array.from(marks.entries()).map(([studentId, marks]) => ({ studentId, ...marks }));
         const effectiveGroup = (parseInt(className) < 9 || group === 'all') ? undefined : group;
         
-        const isIct = normalize(subject).includes('তথ্য ও যোগাযোগ') || normalize(subject).includes('আইসিটি') || normalize(subject) === 'ict';
-        const practicalLimitToSave = storedLimits.practical > 0 ? storedLimits.practical : (isIct ? 25 : 0);
-        const fullMarksToSave = fullMarks > 0 ? fullMarks : (isIct ? 50 : fullMarks);
+        const practicalLimitToSave = storedLimits.practical;
+        const fullMarksToSave = fullMarks > 0 ? fullMarks : (storedLimits.written + storedLimits.mcq + storedLimits.practical);
 
         await saveClassResults(db, { 
             academicYear: selectedYear, 
@@ -403,8 +404,8 @@ const MarkManagementTab = ({ allStudents }: { allStudents: Student[] }) => {
                                         <TableHead className="font-black">শিক্ষার্থীর নাম</TableHead>
                                         {storedLimits.written > 0 && <TableHead className="w-28 font-black text-center">লিখিত ({toBengaliNumber(storedLimits.written)})</TableHead>}
                                         {storedLimits.mcq > 0 && <TableHead className="w-28 font-black text-center">MCQ ({toBengaliNumber(storedLimits.mcq)})</TableHead>}
-                                        {(storedLimits.practical > 0 || normalize(subject).includes('তথ্য ও যোগাযোগ') || normalize(subject).includes('আইসিটি')) && (
-                                            <TableHead className="w-28 font-black text-center">ব্যবহারিক ({toBengaliNumber(storedLimits.practical > 0 ? storedLimits.practical : 25)})</TableHead>
+                                        {storedLimits.practical > 0 && (
+                                            <TableHead className="w-28 font-black text-center">ব্যবহারিক ({toBengaliNumber(storedLimits.practical)})</TableHead>
                                         )}
                                         <TableHead className="w-24 text-center font-black text-blue-900">মোট</TableHead>
                                         <TableHead className="w-32 text-center font-black">অবস্থা</TableHead>
@@ -1907,9 +1908,10 @@ const FullMarksTab = ({ allStudents }: { allStudents: Student[] }) => {
             const isIct = normalize(subInfo.name).includes('তথ্য ও যোগাযোগ') || normalize(subInfo.name).includes('আইসিটি') || normalize(subInfo.name) === 'ict';
             const hasPractical = subInfo.practical || isIct;
 
-            const defaultW = existingRecord?.writtenLimit?.toString() || (existingRecord ? '0' : (isIct ? '0' : (subInfo.fullMarks === 100 ? (hasPractical ? '50' : '70') : (subInfo.fullMarks === 0 ? '0' : '35'))));
-            const defaultM = existingRecord?.mcqLimit?.toString() || (existingRecord ? (isIct && (!existingRecord.mcqLimit || existingRecord.mcqLimit === 0) ? '25' : '0') : (isEnglish ? '0' : (isIct ? '25' : (subInfo.fullMarks === 100 ? (hasPractical ? '25' : '30') : (subInfo.fullMarks === 0 ? '0' : '15')))));
-            const defaultP = existingRecord?.practicalLimit?.toString() || (existingRecord ? (isIct && (!existingRecord.practicalLimit || existingRecord.practicalLimit === 0) ? '25' : '0') : (hasPractical ? '25' : '0'));
+            const hasSavedLimits = existingRecord && (existingRecord.writtenLimit !== undefined || existingRecord.mcqLimit !== undefined || existingRecord.practicalLimit !== undefined);
+            const defaultW = hasSavedLimits ? (existingRecord.writtenLimit ?? 0).toString() : (isIct ? '0' : (subInfo.fullMarks === 100 ? (hasPractical ? '50' : '70') : (subInfo.fullMarks === 0 ? '0' : '35')));
+            const defaultM = hasSavedLimits ? (existingRecord.mcqLimit ?? 0).toString() : (isEnglish ? '0' : (isIct ? '25' : (subInfo.fullMarks === 100 ? (hasPractical ? '25' : '30') : (subInfo.fullMarks === 0 ? '0' : '15'))));
+            const defaultP = hasSavedLimits ? (existingRecord.practicalLimit ?? 0).toString() : (hasPractical ? '25' : '0');
 
             const wLimit = parseInt(writtenLimits[inputKey] ?? defaultW, 10) || 0;
             const mLimit = parseInt(mcqLimits[inputKey] ?? defaultM, 10) || 0;
@@ -2023,9 +2025,10 @@ const FullMarksTab = ({ allStudents }: { allStudents: Student[] }) => {
                                         const isIct = normalize(subInfo.name).includes('তথ্য ও যোগাযোগ') || normalize(subInfo.name).includes('আইসিটি') || normalize(subInfo.name) === 'ict';
                                         const hasPractical = subInfo.practical || isIct;
 
-                                        const defaultW = existingRecord?.writtenLimit?.toString() || (existingRecord ? '0' : (isIct ? '0' : (subInfo.fullMarks === 100 ? (hasPractical ? '50' : '70') : (subInfo.fullMarks === 0 ? '0' : '35'))));
-                                        const defaultM = existingRecord?.mcqLimit?.toString() || (existingRecord ? (isIct && (!existingRecord.mcqLimit || existingRecord.mcqLimit === 0) ? '25' : '0') : (isEnglish ? '0' : (isIct ? '25' : (subInfo.fullMarks === 100 ? (hasPractical ? '25' : '30') : (subInfo.fullMarks === 0 ? '0' : '15')))));
-                                        const defaultP = existingRecord?.practicalLimit?.toString() || (existingRecord ? (isIct && (!existingRecord.practicalLimit || existingRecord.practicalLimit === 0) ? '25' : '0') : (hasPractical ? '25' : '0'));
+                                        const hasSavedLimits = existingRecord && (existingRecord.writtenLimit !== undefined || existingRecord.mcqLimit !== undefined || existingRecord.practicalLimit !== undefined);
+                                        const defaultW = hasSavedLimits ? (existingRecord.writtenLimit ?? 0).toString() : (isIct ? '0' : (subInfo.fullMarks === 100 ? (hasPractical ? '50' : '70') : (subInfo.fullMarks === 0 ? '0' : '35')));
+                                        const defaultM = hasSavedLimits ? (existingRecord.mcqLimit ?? 0).toString() : (isEnglish ? '0' : (isIct ? '25' : (subInfo.fullMarks === 100 ? (hasPractical ? '25' : '30') : (subInfo.fullMarks === 0 ? '0' : '15'))));
+                                        const defaultP = hasSavedLimits ? (existingRecord.practicalLimit ?? 0).toString() : (hasPractical ? '25' : '0');
 
                                         const wVal = writtenLimits[inputKey] ?? defaultW;
                                         const mVal = mcqLimits[inputKey] ?? defaultM;

@@ -91,7 +91,7 @@ export function checkPartFails(params: {
     let practicalFail = false;
 
     const obtainedMarks = (written || 0) + (mcq || 0) + (practical || 0);
-    const overallPassMark = Math.ceil(fullMarks * 0.33);
+    const overallPassMark = Math.round(fullMarks * 0.33);
     const isOverallFail = obtainedMarks < overallPassMark;
 
     if (isEnglish) {
@@ -100,11 +100,25 @@ export function checkPartFails(params: {
             writtenFail = true;
         }
     } else if (isIct) {
-        // ১. ICT (আইসিটি) পাশের লজিক: আইসিটির জন্য বিশেষ পাশের নিয়ম (নৈবেত্তিকে অন্তত ৮ এবং ব্যবহারিকে অন্তত ৮)
-        if (mcq !== undefined && mcq < 8) mcqFail = true;
-        if (practical !== undefined && practical < 8) practicalFail = true;
-        if (params.writtenLimit && params.writtenLimit > 0 && written !== undefined && written < Math.ceil(params.writtenLimit * 0.33)) {
-            writtenFail = true;
+        // ICT: সেট করা পূর্ণমান অনুযায়ী প্রতিটি অংশের ৩৩% পাশ নম্বর হিসাব
+        if (params.writtenLimit !== undefined && params.writtenLimit > 0) {
+            if (written !== undefined && written < Math.round(params.writtenLimit * 0.33)) {
+                writtenFail = true;
+            }
+        }
+        if (params.mcqLimit !== undefined) {
+            if (params.mcqLimit > 0 && mcq !== undefined && mcq < Math.round(params.mcqLimit * 0.33)) {
+                mcqFail = true;
+            }
+        } else if (mcq !== undefined && mcq < 8) {
+            mcqFail = true;
+        }
+        if (params.practicalLimit !== undefined) {
+            if (params.practicalLimit > 0 && practical !== undefined && practical < Math.round(params.practicalLimit * 0.33)) {
+                practicalFail = true;
+            }
+        } else if (params.hasPractical && practical !== undefined && practical < 8) {
+            practicalFail = true;
         }
     } else if (fullMarks === 100) {
         const hasPrac = (params.practicalLimit !== undefined && params.practicalLimit > 0) || params.hasPractical;
@@ -238,7 +252,7 @@ export function processStudentResults(
             const obtainedMarks = (written || 0) + (mcq || 0) + (practical || 0);
 
             const isIct = normalizedSubjectName.includes('তথ্য ও যোগাযোগ') || normalizedSubjectName.includes('আইসিটি') || normalizedSubjectName === 'ict';
-            const hasPractical = subjectInfo.practical || isIct;
+            const hasPractical = practicalLimit !== undefined ? practicalLimit > 0 : (subjectInfo.practical || isIct);
 
             const partFails = checkPartFails({
                 subjectName: subjectInfo.name,

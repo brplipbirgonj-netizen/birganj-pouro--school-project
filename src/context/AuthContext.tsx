@@ -43,6 +43,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (fbUser) {
+        const cacheKey = `bphs_cached_user_${fbUser.uid}`;
+        try {
+          const cachedRaw = window.localStorage.getItem(cacheKey);
+          if (cachedRaw) {
+            const cachedUser = JSON.parse(cachedRaw) as User;
+            setUser(cachedUser);
+            setLoading(false);
+          }
+        } catch {}
+
         const userDocRef = doc(db, 'users', fbUser.uid);
         
         unsubscribeSnapshot = onSnapshot(userDocRef, (docSnap) => {
@@ -52,6 +62,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               userData.permissions = defaultPermissions[userData.role] || [];
             }
             setUser(userData);
+            try {
+              window.localStorage.setItem(cacheKey, JSON.stringify(userData));
+            } catch {}
             setLoading(false);
           } else {
             setUser(null);

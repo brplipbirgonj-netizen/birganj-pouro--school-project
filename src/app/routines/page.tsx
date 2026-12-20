@@ -41,6 +41,10 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 
 const classNamesMap: { [key: string]: string } = { '6': 'ষষ্ঠ', '7': '৭ম', '8': '৮ম', '9': '৯ম', '10': 'দশম' };
 
+// Placeholder for subject limits per class; replace with actual data fetching as needed.
+const subjectLimitsMap: Record<string, any> = {};
+
+
 const dayMap = ["রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার"];
 const periodLabels = ["১ম", "২য়", "৩য়", "৪র্থ", "৫ম", "৬ষ্ঠ"];
 
