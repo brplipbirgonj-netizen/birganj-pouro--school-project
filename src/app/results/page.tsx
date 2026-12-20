@@ -683,7 +683,7 @@ const ExamAttendanceTab = ({ allStudents }: { allStudents: Student[] }) => {
             setStudentsForClass(filtered);
 
             // Fetch saved attendance
-            const attRecord = await getExamAttendance(db, selectedYear, examName, className, group);
+            const attRecord = await getExamAttendance(db, selectedYear, examName, className, showGroupSelector ? group : 'none');
             const initialMap: Record<string, 'present' | 'absent'> = {};
             filtered.forEach(s => {
                 if (attRecord?.attendance && attRecord.attendance[s.id]) {
@@ -839,6 +839,10 @@ const ExamAttendanceTab = ({ allStudents }: { allStudents: Student[] }) => {
                             </Button>
                             <Button variant="outline" size="sm" onClick={() => handleMarkAll('absent')} className="h-8 text-xs font-bold text-rose-700 hover:bg-rose-50 border-rose-200">
                                 <XCircle className="h-3.5 w-3.5 mr-1" /> সবাই অনুপস্থিত
+                            </Button>
+                            <Button size="sm" onClick={handleSave} disabled={isSaving} className="h-8 text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">
+                                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Save className="h-3.5 w-3.5 mr-1" />}
+                                সংরক্ষণ করুন
                             </Button>
                         </div>
                     </CardHeader>

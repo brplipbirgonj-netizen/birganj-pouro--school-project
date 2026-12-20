@@ -162,9 +162,14 @@ export interface ExamAttendanceRecord {
   updatedAt?: any;
 }
 
+const normalizeAttGroup = (group?: string) => {
+  const g = (group || 'none').toLowerCase().trim();
+  return (g === 'all' || g === 'general' || g === '') ? 'none' : g;
+};
+
 export const getExamAttendanceDocId = (academicYear: string, examName: string, className: string, group?: string) => {
   const sanitizedExam = examName.replace(/[^\p{L}\p{N}]+/gu, '-');
-  const grp = (group || 'none').toLowerCase().trim();
+  const grp = normalizeAttGroup(group);
   return `${academicYear}_${sanitizedExam}_${className}_${grp}_ATTENDANCE`;
 };
 
@@ -172,8 +177,8 @@ export const saveExamAttendance = async (
   db: Firestore,
   record: ExamAttendanceRecord
 ) => {
-  const docId = getExamAttendanceDocId(record.academicYear, record.examName, record.className, record.group);
-  const grp = (record.group || 'none').toLowerCase().trim();
+  const grp = normalizeAttGroup(record.group);
+  const docId = getExamAttendanceDocId(record.academicYear, record.examName, record.className, grp);
   
   // 1. Save to dedicated examAttendance collection
   const examAttRef = doc(db, 'examAttendance', docId);
@@ -212,7 +217,7 @@ export const getExamAttendance = async (
   className: string,
   group?: string
 ): Promise<ExamAttendanceRecord | undefined> => {
-  const grp = (group || 'none').toLowerCase().trim();
+  const grp = normalizeAttGroup(group);
   const sanitizedExam = examName.replace(/[^\p{L}\p{N}]+/gu, '-');
 
   // Try results collection with subject '__ATTENDANCE__' first as it guarantees consistency
@@ -245,8 +250,27 @@ export const getExamAttendance = async (
     console.warn("Could not read attendance from examAttendance collection:", e);
   }
 
+  // Also check legacy 'all' docId if grp is 'none'
+  if (grp === 'none') {
+    try {
+      const legacyResultsDocId = `${academicYear}_${sanitizedExam}_${className}_all___ATTENDANCE__`;
+      const legacySnap = await getDoc(doc(db, resultsCollection, legacyResultsDocId));
+      if (legacySnap.exists()) {
+        const data = legacySnap.data();
+        return {
+          id: legacySnap.id,
+          academicYear: data.academicYear,
+          examName: data.examName,
+          className: data.className,
+          group: data.group,
+          attendance: data.attendanceMap || {},
+        };
+      }
+    } catch {}
+  }
+
   // If specific group not found, check fallback to 'none' (সকল শাখা)
-  if (grp !== 'none' && grp !== 'all') {
+  if (grp !== 'none') {
     return getExamAttendance(db, academicYear, examName, className, 'none');
   }
 
