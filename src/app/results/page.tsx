@@ -2456,6 +2456,7 @@ const MeritListTab = ({ allStudents }: { allStudents: Student[] }) => {
                                     <Table className="min-w-[650px] sm:min-w-full">
                                     <TableHeader className="bg-slate-50">
                                         <TableRow>
+                                            <TableHead className="w-16 text-center font-black">ক্রমিক</TableHead>
                                             <TableHead className="w-16 text-center font-black">মেধা</TableHead>
                                             <TableHead className="w-16 text-center font-black">রোল</TableHead>
                                             <TableHead className="font-black">নাম</TableHead>
@@ -2469,6 +2470,7 @@ const MeritListTab = ({ allStudents }: { allStudents: Student[] }) => {
                                     <TableBody>
                                         {regularPassedStudents.map((res, idx) => (
                                             <TableRow key={res.student.id} className="h-11 hover:bg-slate-50">
+                                                <TableCell className="text-center font-black text-slate-600">{toBengaliNumber(idx + 1)}</TableCell>
                                                 <TableCell className="text-center font-black text-lg text-emerald-800">{toBengaliNumber(idx + 1)}</TableCell>
                                                 <TableCell className="text-center font-bold">{toBengaliNumber(res.student.roll)}</TableCell>
                                                 <TableCell className="font-bold text-slate-800">{res.student.studentNameBn}</TableCell>
@@ -2503,6 +2505,7 @@ const MeritListTab = ({ allStudents }: { allStudents: Student[] }) => {
                                     <Table className="min-w-[750px] sm:min-w-full">
                                     <TableHeader className="bg-amber-50/50">
                                         <TableRow>
+                                            <TableHead className="w-16 text-center font-black text-amber-950">ক্রমিক</TableHead>
                                             <TableHead className="w-20 text-center font-black text-amber-950">মেধাক্রম</TableHead>
                                             <TableHead className="w-16 text-center font-black">রোল</TableHead>
                                             <TableHead className="font-black">নাম</TableHead>
@@ -2517,6 +2520,7 @@ const MeritListTab = ({ allStudents }: { allStudents: Student[] }) => {
                                     <TableBody>
                                         {specialPassedStudents.map((res, idx) => (
                                             <TableRow key={res.student.id} className="h-11 bg-amber-50/20 hover:bg-amber-100/40">
+                                                <TableCell className="text-center font-black text-slate-700">{toBengaliNumber(regularPassedStudents.length + idx + 1)}</TableCell>
                                                 <TableCell className="text-center font-black text-lg text-amber-900">{toBengaliNumber(idx + 1)}</TableCell>
                                                 <TableCell className="text-center font-bold">{toBengaliNumber(res.student.roll)}</TableCell>
                                                 <TableCell className="font-bold text-slate-800">{res.student.studentNameBn}</TableCell>
@@ -2564,7 +2568,7 @@ const MeritListTab = ({ allStudents }: { allStudents: Student[] }) => {
                                     <TableBody>
                                         {failedStudents.map((res, idx) => (
                                             <TableRow key={res.student.id} className="h-11 bg-rose-50/20 hover:bg-rose-100/30">
-                                                <TableCell className="text-center font-black text-base text-rose-800">{toBengaliNumber(idx + 1)}</TableCell>
+                                                <TableCell className="text-center font-black text-base text-rose-800">{toBengaliNumber(regularPassedStudents.length + specialPassedStudents.length + idx + 1)}</TableCell>
                                                 <TableCell className="text-center font-bold">{toBengaliNumber(res.student.roll)}</TableCell>
                                                 <TableCell className="font-bold text-slate-800">{res.student.studentNameBn}</TableCell>
                                                 <TableCell className="text-center font-bold text-slate-600 text-xs">{groupNamesMap[res.student.group || ''] || res.student.group || 'সাধারণ'}</TableCell>
@@ -2607,7 +2611,7 @@ const MeritListTab = ({ allStudents }: { allStudents: Student[] }) => {
                                     <TableBody>
                                         {absentStudents.map((res, idx) => (
                                             <TableRow key={res.student.id} className="h-11 hover:bg-slate-50">
-                                                <TableCell className="text-center font-black text-base text-slate-700">{toBengaliNumber(idx + 1)}</TableCell>
+                                                <TableCell className="text-center font-black text-base text-slate-700">{toBengaliNumber(regularPassedStudents.length + specialPassedStudents.length + failedStudents.length + idx + 1)}</TableCell>
                                                 <TableCell className="text-center font-bold">{toBengaliNumber(res.student.roll)}</TableCell>
                                                 <TableCell className="font-bold text-slate-700">{res.student.studentNameBn}</TableCell>
                                                 <TableCell className="text-center font-bold text-slate-600 text-xs">

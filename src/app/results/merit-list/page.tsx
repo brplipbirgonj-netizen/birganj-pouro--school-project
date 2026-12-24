@@ -364,6 +364,7 @@ function MeritListPrintContent() {
                                     <table className="border-collapse w-full">
                                         <thead className="bg-slate-50">
                                             <tr className="h-8 border-b border-black">
+                                                <th className="text-center font-black text-slate-900 border-r border-black w-14">ক্রমিক</th>
                                                 <th className="text-center font-black text-slate-900 border-r border-black w-14">মেধা</th>
                                                 <th className="text-center font-black text-slate-900 border-r border-black w-14">রোল</th>
                                                 <th className="font-black text-slate-900 border-r border-black text-left pl-3">শিক্ষার্থীর নাম</th>
@@ -377,6 +378,7 @@ function MeritListPrintContent() {
                                         <tbody>
                                             {regularPassedStudents.map((res, idx) => (
                                                 <tr key={res.student.id} className="h-7 border-b border-black last:border-0 hover:bg-slate-50">
+                                                    <td className="text-center font-black border-r border-black">{toBengaliNumber(idx + 1)}</td>
                                                     <td className="text-center font-black border-r border-black">{toBengaliNumber(idx + 1)}</td>
                                                     <td className="text-center font-bold border-r border-black">{toBengaliNumber(res.student.roll)}</td>
                                                     <td className="font-bold border-r border-black pl-3">{res.student.studentNameBn}</td>
@@ -401,6 +403,7 @@ function MeritListPrintContent() {
                                     <table className="border-collapse w-full">
                                         <thead className="bg-amber-50">
                                             <tr className="h-8 border-b border-black">
+                                                <th className="text-center font-black text-slate-900 border-r border-black w-14">ক্রমিক</th>
                                                 <th className="text-center font-black text-slate-900 border-r border-black w-14">মেধাক্রম</th>
                                                 <th className="text-center font-black text-slate-900 border-r border-black w-14">রোল</th>
                                                 <th className="font-black text-slate-900 border-r border-black text-left pl-3">শিক্ষার্থীর নাম</th>
@@ -415,6 +418,7 @@ function MeritListPrintContent() {
                                         <tbody>
                                             {specialPassedStudents.map((res, idx) => (
                                                 <tr key={res.student.id} className="h-7 border-b border-black last:border-0 bg-amber-50/20">
+                                                    <td className="text-center font-black border-r border-black">{toBengaliNumber(regularPassedStudents.length + idx + 1)}</td>
                                                     <td className="text-center font-black border-r border-black text-amber-900">{toBengaliNumber(idx + 1)}</td>
                                                     <td className="text-center font-bold border-r border-black">{toBengaliNumber(res.student.roll)}</td>
                                                     <td className="font-bold border-r border-black pl-3">{res.student.studentNameBn}</td>
@@ -454,7 +458,7 @@ function MeritListPrintContent() {
                                         <tbody>
                                             {failedStudents.map((res, idx) => (
                                                 <tr key={res.student.id} className="h-7 border-b border-black last:border-0 bg-rose-50/20">
-                                                    <td className="text-center font-black border-r border-black text-rose-800">{toBengaliNumber(idx + 1)}</td>
+                                                    <td className="text-center font-black border-r border-black text-rose-800">{toBengaliNumber(regularPassedStudents.length + specialPassedStudents.length + idx + 1)}</td>
                                                     <td className="text-center font-bold border-r border-black">{toBengaliNumber(res.student.roll)}</td>
                                                     <td className="font-bold border-r border-black pl-3">{res.student.studentNameBn}</td>
                                                     <td className="text-center font-bold border-r border-black text-slate-700 text-[11px]">{groupNamesMap[res.student.group || ''] || res.student.group || 'সাধারণ'}</td>
@@ -489,7 +493,7 @@ function MeritListPrintContent() {
                                         <tbody>
                                             {absentStudents.map((res, idx) => (
                                                 <tr key={res.student.id} className="h-7 border-b border-black last:border-0 hover:bg-slate-50">
-                                                    <td className="text-center font-black border-r border-black text-slate-700">{toBengaliNumber(idx + 1)}</td>
+                                                    <td className="text-center font-black border-r border-black text-slate-700">{toBengaliNumber(regularPassedStudents.length + specialPassedStudents.length + failedStudents.length + idx + 1)}</td>
                                                     <td className="text-center font-bold border-r border-black">{toBengaliNumber(res.student.roll)}</td>
                                                     <td className="font-bold border-r border-black pl-3">{res.student.studentNameBn}</td>
                                                     <td className="text-center font-bold border-r border-black text-slate-700 text-[11px]">
